@@ -1,5 +1,4 @@
 ﻿using DoctorMobileApp.CommonClass;
-using DoctorMobileApp.Models;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.EntityFrameworkCore;
@@ -28,11 +27,7 @@ builder.Configuration
 // Database Connection Factory
 // ==========================================
 builder.Services.AddSingleton<IDbConnectionFactory, SqlHelper>();
-
-
-// ==========================================
-// MVC + API
-// ==========================================
+builder.Services.AddHttpClient<ITokenDisplayBroadcastService, TokenDisplayBroadcastService>();
 builder.Services.AddControllers();
 builder.Services.AddControllersWithViews();
 
@@ -46,16 +41,16 @@ builder.Services.AddHttpContextAccessor();
 // ==========================================
 // Swagger + JWT
 // ==========================================
+builder.Services.AddHttpClient();
 builder.Services.AddEndpointsApiExplorer();
 
 builder.Services.AddSwaggerGen(options =>
 {
-    // JWT Definition
     options.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
     {
         Name = "Authorization",
-        Type = SecuritySchemeType.Http,
-        Scheme = "bearer",
+        Type = SecuritySchemeType.Http,   
+        Scheme = "bearer",                
         BearerFormat = "JWT",
         In = ParameterLocation.Header,
         Description = "Enter JWT token"
@@ -124,13 +119,9 @@ builder.Services
         ValidateAudience = true,
         ValidateLifetime = true,
         ValidateIssuerSigningKey = true,
-
         ValidIssuer = builder.Configuration["Jwt:Issuer"],
         ValidAudience = builder.Configuration["Jwt:Audience"],
-
-        IssuerSigningKey = new SymmetricSecurityKey(
-            Encoding.UTF8.GetBytes(builder.Configuration["Jwt:Key"])
-        ),
+        IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(builder.Configuration["Jwt:Key"])),
 
         ClockSkew = TimeSpan.Zero
     };
@@ -177,16 +168,13 @@ builder.Services
                         "X-Token-Expiry-IST",
                         expIndia.ToString("dd-MM-yyyy hh:mm:ss tt"));
                 }
-
                 if (remainingMinutes <= 0)
                 {
                     context.Fail("Token expired");
                 }
             }
-
             return Task.CompletedTask;
         },
-
         OnAuthenticationFailed = context =>
         {
             if (context.Exception is SecurityTokenExpiredException ex)
@@ -203,7 +191,6 @@ builder.Services
                     "Token-Expired-Time-IST",
                     expIndia.ToString("dd-MM-yyyy hh:mm:ss tt"));
             }
-
             return Task.CompletedTask;
         }
     };
@@ -263,31 +250,32 @@ app.UseSwaggerUI();
 app.UseStaticFiles();
 app.UseHttpsRedirection();
 
-var skillIconPathPattern = new Regex(
-    @"^/(?<hospitalCode>[A-Za-z0-9]+)/MobileApp/DoctorSkillset/(?<fileName>[A-Za-z0-9_-]+\.(jpg|jpeg|png|gif))$",
-    RegexOptions.IgnoreCase | RegexOptions.Compiled);
+var skillIconPathPattern = new Regex(@"^/(?<hospitalCode>[A-Za-z0-9]+)/MobileApp/DoctorSkillset/(?<fileName>[A-Za-z0-9_-]+\.(jpg|jpeg|png|gif))$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+var kioskBannerPathPattern = new Regex(@"^/(?<hospitalCode>[A-Za-z0-9]+)/Kiosk/KioskBanners/(?<fileName>[A-Za-z0-9_-]+\.(jpg|jpeg|png|gif))$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
 app.Use(async (context, next) =>
 {
-    // Only touch requests whose path matches the strict allow-list above.
+    // For Skill Set Image in Kiosk
     var match = skillIconPathPattern.Match(context.Request.Path.Value ?? string.Empty);
     if (HttpMethods.IsGet(context.Request.Method) && match.Success)
     {
-        // Rebuild the physical path from the validated groups only - never from raw input.
-        var physicalPath = Path.Combine(
-            @"D:\", match.Groups["hospitalCode"].Value, "MobileApp", "DoctorSkillset", match.Groups["fileName"].Value);
+        var physicalPath = Path.Combine(@"D:\", match.Groups["hospitalCode"].Value, "MobileApp", "DoctorSkillset", match.Groups["fileName"].Value);
+
         if (!File.Exists(physicalPath))
         {
             context.Response.StatusCode = StatusCodes.Status404NotFound;
             return;
         }
-
-        // Detect content-type from the extension (image/jpeg, image/png, etc.) and stream the file.
         new FileExtensionContentTypeProvider().TryGetContentType(physicalPath, out var contentType);
         context.Response.ContentType = contentType ?? "application/octet-stream";
         await context.Response.SendFileAsync(physicalPath);
         return;
     }
+    // For Kiosk Banner 
+    var bannerMatch = kioskBannerPathPattern.Match(context.Request.Path.Value ?? string.Empty);
+    if (HttpMethods.IsGet(context.Request.Method) && bannerMatch.Success)
+        {
+        var physicalPath = Path.Combine(@"D:\", bannerMatch.Groups["hospitalCode"].Value, "Kiosk", "KioskBanners", bannerMatch.Groups["fileName"].Value);
     // Not an icon request - hand off to the rest of the pipeline (Swagger, auth, controllers).
     await next();
 });
@@ -297,10 +285,22 @@ app.Use(async (context, next) =>
 // ==========================================
 app.UseHttpsRedirection();
 
+        if (!File.Exists(physicalPath))
+        {
+            context.Response.StatusCode = StatusCodes.Status404NotFound;
+            return;
+        }
+        new FileExtensionContentTypeProvider().TryGetContentType(physicalPath,out var contentType);
 app.UseStaticFiles();
 
+        context.Response.ContentType = contentType ?? "application/octet-stream";
 app.UseRouting();
 
+        await context.Response.SendFileAsync(physicalPath);
+        return;
+    }
+    await next();
+});
 app.UseAuthentication();
 
 app.UseAuthorization();

@@ -47,3 +47,7 @@ Desktop.ini
 *.pubxml.user
 SQL/
 docs/
+
+Logs/
+appsettings.json
+/Logs/error_log.txt
