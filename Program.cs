@@ -1,4 +1,6 @@
 ﻿using DoctorMobileApp.CommonClass;
+using DoctorMobileApp.Models;
+using DoctorMobileApp.WebService;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.EntityFrameworkCore;
@@ -276,31 +278,27 @@ app.Use(async (context, next) =>
     if (HttpMethods.IsGet(context.Request.Method) && bannerMatch.Success)
         {
         var physicalPath = Path.Combine(@"D:\", bannerMatch.Groups["hospitalCode"].Value, "Kiosk", "KioskBanners", bannerMatch.Groups["fileName"].Value);
-    // Not an icon request - hand off to the rest of the pipeline (Swagger, auth, controllers).
+
+        // Poonam Vasani : 27-Nov-2026 : Fixed broken Kiosk Banner middleware block and added missing usings
+        if (!File.Exists(physicalPath))
+        {
+            context.Response.StatusCode = StatusCodes.Status404NotFound;
+            return;
+        }
+        new FileExtensionContentTypeProvider().TryGetContentType(physicalPath, out var contentType);
+        context.Response.ContentType = contentType ?? "application/octet-stream";
+        await context.Response.SendFileAsync(physicalPath);
+        return;
+    }
+    // Not an image request - hand off to the rest of the pipeline (Swagger, auth, controllers).
     await next();
 });
 
 // ==========================================
 // Middleware
 // ==========================================
-app.UseHttpsRedirection();
-
-        if (!File.Exists(physicalPath))
-        {
-            context.Response.StatusCode = StatusCodes.Status404NotFound;
-            return;
-        }
-        new FileExtensionContentTypeProvider().TryGetContentType(physicalPath,out var contentType);
-app.UseStaticFiles();
-
-        context.Response.ContentType = contentType ?? "application/octet-stream";
 app.UseRouting();
 
-        await context.Response.SendFileAsync(physicalPath);
-        return;
-    }
-    await next();
-});
 app.UseAuthentication();
 
 app.UseAuthorization();
